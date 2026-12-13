@@ -120,6 +120,8 @@ export function makePart(kind, opts = {}) {
     color: color.slice(),
     metal: opts.metal != null ? opts.metal : 0.25,
     rough: opts.rough != null ? opts.rough : 0.45,
+    alpha: opts.alpha != null ? opts.alpha : 1,
+    transmission: opts.transmission != null ? opts.transmission : 0,
     pos: opts.pos ? opts.pos.slice() : [0, 0, 0],
     rot: opts.rot ? opts.rot.slice() : [0, 0, 0],
     ops: opts.ops ? opts.ops.slice() : [],
@@ -139,11 +141,18 @@ export function partCode(part) {
   } else {
     const c = part.color;
     code = SHAPES[part.kind].build(part.params);
-    code += ` | mat("${part.name}_mat", color=(${n(c[0])}, ${n(c[1])}, ${n(c[2])}), metallic=${n(part.metal)}, roughness=${n(part.rough)})`;
+    let m = ` | mat("${part.name}_mat", color=(${n(c[0])}, ${n(c[1])}, ${n(c[2])}), metallic=${n(part.metal)}, roughness=${n(part.rough)}`;
+    if (part.alpha != null && Number(part.alpha) < 1) m += `, alpha=${n(part.alpha)}`;
+    if (part.transmission) m += `, transmission=${n(part.transmission)}`;
+    code += m + ')';
   }
   if (part.raw != null && part.painted) {
     const c = part.color;
-    code += ` | mat("${part.name}_paint", color=(${n(c[0])}, ${n(c[1])}, ${n(c[2])}), metallic=${n(part.metal)}, roughness=${n(part.rough)})`;
+    let m = ` | mat("${part.name}_paint", color=(${n(c[0])}, ${n(c[1])}, ${n(c[2])}), metallic=${n(part.metal)}, roughness=${n(part.rough)}`;
+    if (part.alpha != null && Number(part.alpha) < 1) m += `, alpha=${n(part.alpha)}`;
+    if (part.transmission) m += `, transmission=${n(part.transmission)}`;
+    if (part.emissive) m += `, emissive=(${n(part.emissive[0])}, ${n(part.emissive[1])}, ${n(part.emissive[2])})`;
+    code += m + ')';
   }
   for (const op of part.ops || []) code += ` | ${op}`;
   if (part.rot.some((v) => Number(v) !== 0)) code += ` | rot(${part.rot.map(n).join(', ')})`;
