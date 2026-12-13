@@ -1,0 +1,5 @@
+build/
+keys/
+assets/www/vendor/
+*.apk
+*.keystore
