@@ -1,0 +1,8 @@
+{
+  "name": "sculta-relay",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Tiny token-protected relay so Instinct can hand a Sculta model to the phone app.",
+  "engines": { "node": ">=18" }
+}
