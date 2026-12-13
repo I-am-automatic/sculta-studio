@@ -1031,6 +1031,156 @@ async function openSample(file, label) {
   }
 }
 
+// name -> [r, g, b] in 0..1, from the parts themselves (library parts read their own mat)
+function partColours() {
+  const map = new Map();
+  for (const p of S.parts) {
+    if (!p.name || p.hidden) continue;
+    readRawMaterial(p);
+    if (p.color) map.set(p.name, p.color.slice(0, 3));
+  }
+  return map;
+}
+
+const hex2 = (v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0');
+const rgbHex = (c) => '#' + hex2(c[0]) + hex2(c[1]) + hex2(c[2]);
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+// Read the stored (uncompressed) entries of the engine's 3MF zip.
+function readStoredZip(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entries = [];
+  let i = 0;
+  while (i + 30 <= bytes.length && dv.getUint32(i, true) === 0x04034b50) {
+    const method = dv.getUint16(i + 8, true);
+    const csize = dv.getUint32(i + 18, true);
+    const nlen = dv.getUint16(i + 26, true);
+    const elen = dv.getUint16(i + 28, true);
+    const name = new TextDecoder().decode(bytes.subarray(i + 30, i + 30 + nlen));
+    const start = i + 30 + nlen + elen;
+    entries.push({ name, method, data: bytes.subarray(start, start + csize) });
+    i = start + csize;
+  }
+  return entries;
+}
+
+// Write a plain STORE zip (3MF readers accept it).
+function writeStoredZip(entries) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const nameBytes = enc.encode(e.name);
+    const crc = crc32(e.data);
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const dv = new DataView(lh.buffer);
+    dv.setUint32(0, 0x04034b50, true);
+    dv.setUint16(4, 20, true);
+    dv.setUint16(6, 0, true);
+    dv.setUint16(8, 0, true);
+    dv.setUint16(10, 0, true);
+    dv.setUint16(12, 0, true);
+    dv.setUint32(14, crc, true);
+    dv.setUint32(18, e.data.length, true);
+    dv.setUint32(22, e.data.length, true);
+    dv.setUint16(26, nameBytes.length, true);
+    dv.setUint16(28, 0, true);
+    lh.set(nameBytes, 30);
+    chunks.push(lh, e.data);
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, e.data.length, true);
+    cv.setUint32(24, e.data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    central.push(ch);
+    offset += lh.length + e.data.length;
+  }
+  const centralSize = central.reduce((a, c) => a + c.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  const total = offset + centralSize + 22;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of [...chunks, ...central, eocd]) { out.set(c, at); at += c.length; }
+  return out;
+}
+
+// Add <basematerials> with one colour per object and point each object at its colour.
+async function colour3mf(bytes, colours) {
+  const entries = readStoredZip(bytes);
+  const model = entries.find((e) => e.name.toLowerCase().endsWith('.model'));
+  if (!model || model.method !== 0) return bytes;
+  let xml = new TextDecoder().decode(model.data);
+  const names = [...xml.matchAll(/<object id="(\d+)" name="([^"]*)"/g)].map((m) => ({ id: m[1], name: m[2] }));
+  if (!names.length) return bytes;
+  const used = names.filter((n) => colours.has(n.name));
+  if (!used.length) return bytes;
+  const bases = used.map((n, i) => `<base name="${n.name.replace(/"/g, '')}" displaycolor="${rgbHex(colours.get(n.name))}"/>`).join('');
+  const indexOf = new Map(used.map((n, i) => [n.id, i]));
+  xml = xml.replace('<resources>', `<resources><basematerials id="900">${bases}</basematerials>`);
+  xml = xml.replace(/<object id="(\d+)"([^>]*)>/g, (full, id, rest) => {
+    if (!indexOf.has(id)) return full;
+    return `<object id="${id}"${rest} pid="900" pindex="${indexOf.get(id)}">`;
+  });
+  model.data = new TextEncoder().encode(xml);
+  return writeStoredZip(entries);
+}
+
+// OBJ: add usemtl per object and build the companion .mtl with the same colours.
+function colourObj(bytes, colours, mtlName) {
+  const text = new TextDecoder().decode(bytes);
+  const mtl = ['# Sculta Studio materials', ''];
+  const seen = new Set();
+  const lines = text.split('\n').map((line) => {
+    const m = /^o\s+(.+)$/.exec(line.trim());
+    if (!m) return line;
+    const name = m[1].trim();
+    const c = colours.get(name) || [0.7, 0.7, 0.72];
+    if (!seen.has(name)) {
+      seen.add(name);
+      mtl.push(`newmtl ${name}_mat`, `Kd ${c[0].toFixed(4)} ${c[1].toFixed(4)} ${c[2].toFixed(4)}`, 'Ka 0.1000 0.1000 0.1000', 'Ks 0.3000 0.3000 0.3000', 'Ns 60', 'd 1.0', 'illum 2', '');
+    }
+    return `${line}\nusemtl ${name}_mat`;
+  });
+  const obj = ['mtllib ' + (mtlName || 'sculta.mtl'), ...lines].join('\n');
+  return { obj: new TextEncoder().encode(obj), mtl: new TextEncoder().encode(mtl.join('\n')) };
+}
+
 async function exportAs(format) {
   if (!S.parts.length) return toast('Nothing to export yet');
   busy(true, 'Exporting…');
@@ -1041,6 +1191,22 @@ async function exportAs(format) {
     }
     const res = S.engine.exportFile(script(), S.assets, format, { size: 1200, view: 'iso' });
     const name = `sculta-${stamp()}.${res.ext}`;
+    const colours = partColours();
+    if (format === '3mf') {
+      // the engine writes geometry-only 3MF; add the per-part materials ourselves
+      const fixed = await colour3mf(res.bytes, colours);
+      saveFile(name, res.mime, fixed);
+      return;
+    }
+    if (format === 'obj') {
+      // OBJ carries colour through a companion .mtl, so write both files
+      const mtlName = name.replace(/\.obj$/, '.mtl');
+      const { obj, mtl } = colourObj(res.bytes, colours, mtlName);
+      saveFile(name, 'text/plain', obj);
+      await new Promise((r) => setTimeout(r, 400));
+      saveFile(mtlName, 'text/plain', mtl);
+      return;
+    }
     saveFile(name, res.mime, res.bytes);
   } catch (e) {
     toast('Export failed: ' + String(e.message).split('\n')[0], 3200);
