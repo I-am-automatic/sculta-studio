@@ -308,3 +308,26 @@ Purani version mein default Gemini model `gemini-2.5-flash` tha, jise Google ne 
 - Default model `gemini-flash-lite-latest` hai, jo hamesha chalne wala alias hai.
 - **Check model list** button aapki key ke saare available models dikhata hai (datalist mein).
 - Agar aap koi purana/band model likh do, app khud naye model par switch kar jata hai aur Hinglish mein bata deta hai: "Model ... band ho gaya tha, ab ... chal raha hai."
+
+## 11. Colour aur export (naya)
+
+Har part ka apna colour aur material hota hai. Part editor mein:
+
+- **Swatch row** (8 ready colours) aur uske baad **asli colour picker** - koi bhi rang chuno.
+- **Material presets**: Metal, Plastic, Wood, Glass, Rubber, Matte, Gloss. Glass alpha 0.4 aur transmission 0.85 set karta hai, isliye lens/glass jaise parts saaf dikhte hain.
+- **Metal / Rough / Alpha sliders** - preset ke baad fine tuning ke liye.
+- Library ka object kholne par picker us part ka asli rang dikhata hai (script se padh kar), default rang nahi.
+
+Colour script mein `mat(...)` ke roop mein likha jata hai, isliye save, load, undo aur script reload ke baad bhi bana rehta hai.
+
+Export mein colour:
+
+| Format | Colour |
+|---|---|
+| GLB | Haan (baseColorFactor per material) |
+| STEP | Haan (COLOUR_RGB per material) |
+| 3MF | Haan (per-part basematerials, app khud add karta hai) |
+| OBJ | Haan - OBJ ke saath ek `.mtl` file bhi save hoti hai, dono ko saath rakho |
+| STL | Nahi - STL format mein colour hota hi nahi, sirf geometry |
+
+STL sirf 3D print ke liye geometry hai. Colour chahiye to GLB, 3MF ya OBJ+MTL use karo.
