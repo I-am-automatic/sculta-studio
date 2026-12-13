@@ -274,3 +274,37 @@ live hoga aur tab tum Telegram par Instinct se kehkar model phone par bana sakog
 3. Edit → Boolean → **Cylinder** → Radius 6 → **Cut** → beech mein hole.
 4. Files → **STL** → file Downloads/ScultaStudio mein save.
 5. Bas — 3D print ke liye ready model.
+
+## 8. Library: 158 ready-made objects (naya)
+
+**Library** tab kholo. Wahan 158 taiyar objects hain, 13 category mein:
+
+Vehicles, Space, House, Furniture, Kitchen, Electronics, Tools, Toys, Mechanical, Boxes, Stands, Tags, Phone accessories.
+
+- Upar search box hai: `stand`, `car`, `mug`, `gear` type karo, list turant filter ho jayegi.
+- Category chip (jaise `Kitchen`) dabao to sirf usi category ke objects dikhenge.
+- Object ke **naam** par tap = woh object akela khul jayega (purana scene hat jayega).
+- Object ke saath wale **+** par tap = woh object aapke current scene mein add ho jayega (naam clash ho to app khud naya naam de dega).
+- Har object asli script se banta hai, baked mesh nahi. Matlab kholne ke baad uske parts ko bevel, cut, colour, move sab kar sakte ho.
+- Har object watertight hai (test kiya gaya), isliye 3D print ke liye bhi theek hai.
+
+Ye objects jaan-boojh kar simple low-poly (toy/blocky) hain, Blender jaisi detail nahi. Detail chahiye to usi object par AI se kaam karwa lo, ya Edit tab se bevel/subsurf lagao.
+
+## 9. Do ya zyada parts ko jodna (Join / Group) (naya)
+
+**Edit** tab kholo. Parts list mein har part ke aage ek chhota checkbox (tick) hai.
+
+- **Join (union)**: do ya zyada parts tick karo, phir **Join (union)** dabao. App unko ek hi solid bana deta hai (`add()` boolean). Purane parts script mein `_join1`, `_join2` naam se chhup jate hain, isliye undo se wapas aa sakte ho.
+- **Group as one**: tick karke **Group as one** dabao. Parts alag rehte hain, lekin ek naam (`grp1`) ke neeche ek item ki tarah dikhte hain, aur export (GLB) mein bhi ek hi group node banta hai.
+- **Ungroup all**: saare group hata deta hai.
+- **Clear ticks**: sirf tick hataata hai, model ko chhuta nahi.
+
+Kab kya use karein: agar do parts ko ek hi solid banana hai (jaise phone stand ka base + back, taaki print mein ek piece aaye) to **Join**. Agar sirf scene mein saath rakhna hai (jaise car ke chaar wheel) to **Group**.
+
+## 10. AI tab ka model (zaroori fix)
+
+Purani version mein default Gemini model `gemini-2.5-flash` tha, jise Google ne naye keys ke liye band kar diya hai (404 error). Ab:
+
+- Default model `gemini-flash-lite-latest` hai, jo hamesha chalne wala alias hai.
+- **Check model list** button aapki key ke saare available models dikhata hai (datalist mein).
+- Agar aap koi purana/band model likh do, app khud naye model par switch kar jata hai aur Hinglish mein bata deta hai: "Model ... band ho gaya tha, ab ... chal raha hai."
