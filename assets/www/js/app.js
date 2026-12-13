@@ -1,10 +1,11 @@
 // Sculta Studio app: wires the engine, the viewer and the phone UI together.
 import { Engine } from './engine.js';
 import { Viewer } from './viewer.js';
-import { chatComplete, extractJson, PROVIDERS } from './ai.js';
+import { chatComplete, extractJson, listGeminiModels, listModels, PROVIDERS } from './ai.js';
 import {
   PALETTE, SHAPES, TOOLS, makePart, partCode, scriptFor, parseScript, describePart, toolCode
 } from './model.js';
+import { LIBRARY, LIB_CATS } from './library.js';
 
 const $ = (id) => document.getElementById(id);
 const LS_SETTINGS = 'sculta.settings.v1';
@@ -23,7 +24,10 @@ const S = {
   ai: { provider: 'gemini', key: '', model: '', base: '', messages: [] },
   busyCount: 0,
   tool: { kind: 'cyl', params: null, pos: [0, 0, 0] },
-  sync: { url: '', token: '', device: '', rev: 0, timer: null, inflight: false }
+  sync: { url: '', token: '', device: '', rev: 0, timer: null, inflight: false },
+  lib: { cat: 'All', q: '' },
+  multi: [],
+  groupSeq: 0
 };
 
 /* ---------------- helpers ---------------- */
@@ -150,7 +154,263 @@ function renderAll() {
   renderPartList();
   renderCode();
   renderProjects();
+  renderLibrary();
+  renderCombine();
   $('editCount').textContent = `${S.parts.filter((p) => !p.hidden).length} parts`;
+}
+
+/* ---------------- object library ---------------- */
+// Matches a reference to a part name, but not a primitive call such as gear( or box(.
+function nameRe(name) {
+  return new RegExp(`\\b${name}\\b(?![\\s]*\\()`, 'g');
+}
+
+function partGroup(p) {
+  const text = (p.raw || '') + ' ' + (p.ops || []).join(' ');
+  const m = /group\("([^"/]+)\//.exec(text);
+  return m ? m[1] : null;
+}
+
+function renderLibrary() {
+  const cats = $('libCats');
+  if (!cats.childElementCount) {
+    for (const c of LIB_CATS) {
+      const b = document.createElement('button');
+      b.className = 'snip';
+      b.dataset.cat = c;
+      b.textContent = c;
+      b.onclick = () => { S.lib.cat = c; renderLibrary(); };
+      cats.appendChild(b);
+    }
+  }
+  for (const b of cats.children) b.classList.toggle('on', b.dataset.cat === S.lib.cat);
+  const q = S.lib.q.trim().toLowerCase();
+  const items = LIBRARY.filter((o) => (S.lib.cat === 'All' || o.cat === S.lib.cat)
+    && (!q || o.name.toLowerCase().includes(q) || o.cat.toLowerCase().includes(q)));
+  $('libCount').textContent = `${items.length} of ${LIBRARY.length} objects`;
+  const list = $('libList');
+  list.innerHTML = '';
+  if (!items.length) {
+    const d = document.createElement('div');
+    d.className = 'hint';
+    d.textContent = `Nothing matches "${S.lib.q}".`;
+    list.appendChild(d);
+    return;
+  }
+  for (const o of items) {
+    const row = document.createElement('div');
+    row.className = 'librow';
+    const nm = document.createElement('button');
+    nm.className = 'libname';
+    nm.textContent = o.name;
+    nm.onclick = () => openLibraryItem(o);
+    const cat = document.createElement('span');
+    cat.className = 'libcat';
+    cat.textContent = S.lib.cat === 'All' ? o.cat : '';
+    const add = document.createElement('button');
+    add.className = 'libadd';
+    add.textContent = '+';
+    add.title = 'Add to the scene';
+    add.onclick = () => addLibraryItem(o);
+    row.append(nm, cat, add);
+    list.appendChild(row);
+  }
+}
+
+function openLibraryItem(o) {
+  pushHistory();
+  try {
+    applyScript(o.code);
+    rebuild({ fit: true, label: `Opening ${o.name}…` });
+    toast(`${o.name} opened`);
+  } catch (e) {
+    toast('Could not open: ' + String(e.message).slice(0, 100), 3200);
+  }
+}
+
+function addLibraryItem(o) {
+  const parsed = parseScript(o.code);
+  const names = parsed.map((p) => p.name);
+  const taken = new Set(S.parts.map((p) => p.name));
+  let suffix = '';
+  let n = 2;
+  while (names.some((nm) => taken.has(nm + suffix))) { suffix = `_${n}`; n += 1; }
+  if (suffix) {
+    for (const p of parsed) {
+      for (const old of names) p.raw = p.raw.replace(nameRe(old), old + suffix);
+      p.name += suffix;
+    }
+  }
+  pushHistory();
+  S.parts.push(...parsed);
+  const shown = parsed.filter((p) => !p.hidden);
+  S.selected = shown.length ? shown[shown.length - 1].name : S.selected;
+  rebuild({ label: `Adding ${o.name}…` });
+  toast(`${o.name} added`);
+}
+
+/* ---------------- model picker ---------------- */
+let modelCache = { sig: '', models: [], canList: false };
+
+function openModelPicker() {
+  const key = $('aiKey').value.trim();
+  if (!key) { toast('Add an API key first'); return; }
+  $('modelModal').hidden = false;
+  $('modelSearch').value = '';
+  const sig = `${$('aiProvider').value}|${key.slice(-6)}|${$('aiBase').value.trim()}`;
+  if (modelCache.sig !== sig || !modelCache.models.length) loadModelList();
+  else renderModelList();
+}
+
+async function loadModelList(force) {
+  const key = $('aiKey').value.trim();
+  if (!key) { toast('Add an API key first'); return; }
+  const provider = $('aiProvider').value;
+  const base = $('aiBase').value.trim();
+  const sig = `${provider}|${key.slice(-6)}|${base}`;
+  $('modelList').innerHTML = '';
+  const wait = document.createElement('div');
+  wait.className = 'hint';
+  wait.textContent = 'Reading the model list from the provider…';
+  $('modelList').appendChild(wait);
+  try {
+    const res = await listModels({ provider, key, base });
+    modelCache = { sig, models: res.models, canList: res.canList };
+    if (res.canList) {
+      const dl = $('geminiModels');
+      dl.innerHTML = '';
+      for (const m of res.models) { const o = document.createElement('option'); o.value = m.id; dl.appendChild(o); }
+      $('modelHint').textContent = `${res.models.length} models your key can use. Tap one to set it.`;
+    } else {
+      $('modelHint').textContent = 'This provider does not list models. Type the id in the Model field (suggestions appear as you type).';
+    }
+    renderModelList();
+  } catch (e) {
+    modelCache = { sig, models: [], canList: false };
+    $('modelList').innerHTML = '';
+    const bad = document.createElement('div');
+    bad.className = 'hint';
+    bad.textContent = 'Could not read the model list: ' + String(e.message).slice(0, 160);
+    $('modelList').appendChild(bad);
+    $('modelHint').textContent = 'Listing failed. You can still type the model id by hand.';
+  }
+}
+
+function renderModelList() {
+  const box = $('modelList');
+  if (!modelCache.models.length) return;
+  const q = $('modelSearch').value.trim().toLowerCase();
+  const cur = $('aiModel').value.trim().replace(/^models\//, '');
+  box.innerHTML = '';
+  const rows = modelCache.models.filter((m) => !q || m.id.toLowerCase().includes(q) || (m.label || '').toLowerCase().includes(q) || (m.note || '').toLowerCase().includes(q));
+  if (!rows.length) {
+    const d = document.createElement('div');
+    d.className = 'hint';
+    d.textContent = `No model matches "${q}".`;
+    box.appendChild(d);
+    return;
+  }
+  for (const m of rows.slice(0, 300)) {
+    const row = document.createElement('button');
+    row.className = 'modelrow' + (m.id === cur ? ' on' : '');
+    const id = document.createElement('span');
+    id.className = 'mid';
+    id.textContent = m.id;
+    row.appendChild(id);
+    if (m.label && m.label !== m.id) {
+      const lab = document.createElement('span');
+      lab.className = 'mnote';
+      lab.textContent = m.label;
+      row.appendChild(lab);
+    }
+    if (m.note) {
+      const note = document.createElement('span');
+      note.className = 'mnote';
+      note.textContent = m.note;
+      row.appendChild(note);
+    }
+    row.onclick = () => {
+      S.ai.model = m.id;
+      $('aiModel').value = m.id;
+      saveSettings();
+      updateAiState();
+      $('modelModal').hidden = true;
+      toast(`Model: ${m.id}`, 2600);
+    };
+    box.appendChild(row);
+  }
+}
+
+/* ---------------- combine parts ---------------- */
+function tickedParts() {
+  return S.multi.filter((n) => S.parts.some((p) => p.name === n && !p.hidden));
+}
+
+function renderCombine() {
+  S.multi = tickedParts();
+  const n = S.multi.length;
+  $('multiCount').textContent = n ? `${n} ticked` : 'tick parts above';
+  $('btnJoin').disabled = n < 2;
+  $('btnGroup').disabled = n < 2;
+  $('btnUngroup').disabled = !S.parts.some((p) => partGroup(p));
+}
+
+function renamePart(oldName, newName) {
+  const p = S.parts.find((x) => x.name === oldName);
+  if (!p) return;
+  p.name = newName;
+  for (const q of S.parts) {
+    if (q === p) continue;
+    q.raw = q.raw.replace(nameRe(oldName), newName);
+  }
+}
+
+function joinSelected() {
+  const names = tickedParts();
+  if (names.length < 2) { toast('Tick at least two parts'); return; }
+  const first = names[0];
+  pushHistory();
+  // keep the sources in the script as hidden helpers so the union has something to add
+  const helpers = names.map((nm, i) => {
+    const hidden = `_join${i + 1}`;
+    renamePart(nm, hidden);
+    const hp = S.parts.find((x) => x.name === hidden);
+    if (hp) hp.hidden = true;
+    return hidden;
+  });
+  const expr = helpers.slice(1).reduce((acc, nm) => `add(${acc}, ${nm})`, helpers[0]);
+  const joined = makePart('box', { name: `${first}_joined`, raw: expr });
+  joined.kind = 'raw';
+  const firstPart = S.parts.find((p) => p.name === helpers[0]);
+  if (firstPart) joined.color = firstPart.color.slice();
+  S.parts.push(joined);
+  S.multi = [];
+  S.selected = joined.name;
+  rebuild({ fit: true, label: 'Joining parts…' });
+  toast(`${names.length} parts joined into one`);
+}
+
+function groupSelected() {
+  const names = tickedParts();
+  if (names.length < 2) { toast('Tick at least two parts'); return; }
+  S.groupSeq += 1;
+  const gname = `grp${S.groupSeq}`;
+  pushHistory();
+  for (const nm of names) {
+    const p = S.parts.find((x) => x.name === nm);
+    if (p) p.ops.push(`group("${gname}/${nm}")`);
+  }
+  S.multi = [];
+  rebuild({ label: 'Grouping…' });
+  toast(`${names.length} parts grouped as ${gname}`);
+}
+
+function ungroupAll() {
+  if (!S.parts.some((p) => partGroup(p))) { toast('Nothing is grouped'); return; }
+  pushHistory();
+  for (const p of S.parts) p.ops = (p.ops || []).filter((o) => !/^group\(/.test(o));
+  rebuild({ label: 'Ungrouping…' });
+  toast('Groups removed');
 }
 
 function uniqueParts() {
@@ -187,6 +447,37 @@ function selectedPart() {
   return null;
 }
 
+// Roughness / metalness / alpha that read as real materials on a phone screen.
+const MATERIAL_PRESETS = [
+  { label: 'Metal', metal: 0.95, rough: 0.25, alpha: 1, transmission: 0 },
+  { label: 'Plastic', metal: 0, rough: 0.45, alpha: 1, transmission: 0 },
+  { label: 'Wood', metal: 0, rough: 0.75, alpha: 1, transmission: 0 },
+  { label: 'Glass', metal: 0, rough: 0.05, alpha: 0.4, transmission: 0.85 },
+  { label: 'Rubber', metal: 0, rough: 0.95, alpha: 1, transmission: 0 },
+  { label: 'Matte', metal: 0, rough: 1, alpha: 1, transmission: 0 },
+  { label: 'Gloss', metal: 0.2, rough: 0.08, alpha: 1, transmission: 0 }
+];
+
+// A script or library part carries its colour and material in its own mat(...) call.
+function readRawMaterial(part) {
+  if (!part || part.kind !== 'raw' || part._read) return part;
+  part._read = true;
+  const mm = /mat\([^)]*color=\(([^)]*)\)([^)]*)\)/.exec(part.raw || '');
+  if (mm) {
+    const nums = mm[1].split(',').map((v) => Number(v.trim())).filter((v) => !Number.isNaN(v));
+    if (nums.length >= 3) part.color = nums.slice(0, 3);
+    const met = /metallic\s*=\s*([\d.]+)/.exec(mm[2] || '');
+    const rou = /roughness\s*=\s*([\d.]+)/.exec(mm[2] || '');
+    const alp = /alpha\s*=\s*([\d.]+)/.exec(mm[2] || '');
+    const tra = /transmission\s*=\s*([\d.]+)/.exec(mm[2] || '');
+    if (met) part.metal = Number(met[1]);
+    if (rou) part.rough = Number(rou[1]);
+    if (alp) part.alpha = Number(alp[1]);
+    if (tra) part.transmission = Number(tra[1]);
+  }
+  return part;
+}
+
 function renderPartEditor() {
   const part = selectedPart();
   const dims = $('dims');
@@ -220,6 +511,8 @@ function renderPartEditor() {
     }
   }
 
+  readRawMaterial(part);
+
   // colours
   for (const c of PALETTE) {
     const b = document.createElement('button');
@@ -245,10 +538,29 @@ function renderPartEditor() {
   };
   sw.appendChild(custom);
 
-  if (part.kind !== 'raw' || part.painted) {
-    mat.appendChild(sliderRow('Metal', 0, 1, 0.05, part.metal, (v) => { part.metal = v; queueRebuild(); }));
-    mat.appendChild(sliderRow('Rough', 0, 1, 0.05, part.rough, (v) => { part.rough = v; queueRebuild(); }));
+  const presetRow = document.createElement('div');
+  presetRow.className = 'chips wrap';
+  presetRow.style.margin = '2px 0 6px';
+  for (const preset of MATERIAL_PRESETS) {
+    const b = document.createElement('button');
+    b.className = 'snip' + (Math.abs(part.metal - preset.metal) < 0.001 && Math.abs(part.rough - preset.rough) < 0.001 ? ' on' : '');
+    b.textContent = preset.label;
+    b.onclick = () => {
+      pushHistory();
+      part.metal = preset.metal;
+      part.rough = preset.rough;
+      part.alpha = preset.alpha;
+      part.transmission = preset.transmission;
+      if (part.kind === 'raw') part.painted = true;
+      queueRebuild();
+      renderPartEditor();
+    };
+    presetRow.appendChild(b);
   }
+  mat.appendChild(presetRow);
+  mat.appendChild(sliderRow('Metal', 0, 1, 0.05, part.metal, (v) => { part.metal = v; if (part.kind === 'raw') part.painted = true; queueRebuild(); }));
+  mat.appendChild(sliderRow('Rough', 0, 1, 0.05, part.rough, (v) => { part.rough = v; if (part.kind === 'raw') part.painted = true; queueRebuild(); }));
+  mat.appendChild(sliderRow('Alpha', 0.05, 1, 0.05, part.alpha == null ? 1 : part.alpha, (v) => { part.alpha = v; if (part.kind === 'raw') part.painted = true; queueRebuild(); }));
 
   ['X', 'Y', 'Z'].forEach((axis, i) => {
     pos.appendChild(sliderRow(axis, -100, 100, 1, part.pos[i], (v) => { part.pos[i] = v; queueRebuild(); }));
@@ -306,12 +618,31 @@ function renderPartList() {
     list.appendChild(d);
     return;
   }
+  let lastGroup = null;
   for (const p of visible) {
+    const grp = partGroup(p);
+    if (grp && grp !== lastGroup) {
+      const head = document.createElement('div');
+      head.className = 'prow grouphdr';
+      head.textContent = `group ${grp}`;
+      list.appendChild(head);
+    }
+    lastGroup = grp;
     const row = document.createElement('div');
-    row.className = 'prow' + (p.name === S.selected ? ' active' : '');
+    row.className = 'prow' + (p.name === S.selected ? ' active' : '') + (grp ? ' child' : '');
+    const tick = document.createElement('input');
+    tick.type = 'checkbox';
+    tick.className = 'tick';
+    tick.checked = S.multi.includes(p.name);
+    tick.onclick = (e) => {
+      e.stopPropagation();
+      if (tick.checked) { if (!S.multi.includes(p.name)) S.multi.push(p.name); }
+      else S.multi = S.multi.filter((n) => n !== p.name);
+      renderCombine();
+    };
     const dot = document.createElement('span');
     dot.className = 'dot';
-    dot.style.background = rgbToHex(p.color);
+    dot.style.background = rgbToHex(readRawMaterial(p).color);
     const name = document.createElement('span');
     name.className = 'pname';
     name.textContent = p.name;
@@ -319,7 +650,7 @@ function renderPartList() {
     meta.className = 'pmeta';
     const inv = S.obs && S.obs.parts && S.obs.parts[p.name];
     meta.textContent = inv ? `${inv.tris} tris` : describePart(p);
-    row.append(dot, name, meta);
+    row.append(tick, dot, name, meta);
     row.onclick = () => { S.selected = p.name; renderAll(); };
     list.appendChild(row);
   }
@@ -589,7 +920,7 @@ async function sendToAgent(text) {
   let lastErr = null;
   try {
     while (attempt < 3) {
-      const reply = await chatComplete({
+      const res = await chatComplete({
         provider: $('aiProvider').value,
         key: $('aiKey').value.trim(),
         model: $('aiModel').value.trim(),
@@ -597,6 +928,14 @@ async function sendToAgent(text) {
         system: systemPrompt(),
         messages: S.ai.messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }))
       });
+      if (res.retiredFrom) {
+        S.ai.model = res.model;
+        $('aiModel').value = res.model;
+        saveSettings();
+        updateAiState();
+        chatPush('system', `Model "${res.retiredFrom}" band ho gaya tha, ab "${res.model}" chal raha hai.`);
+      }
+      const reply = res.text;
       let data;
       try {
         data = extractJson(reply);
@@ -816,6 +1155,11 @@ function wireUI() {
   $('boolUnion').onclick = () => doBoolean('union');
   $('boolIntersect').onclick = () => doBoolean('intersect');
   $('btnInspect').onclick = runInspect;
+  $('btnJoin').onclick = joinSelected;
+  $('btnGroup').onclick = groupSelected;
+  $('btnUngroup').onclick = ungroupAll;
+  $('btnClearSel').onclick = () => { S.multi = []; renderAll(); };
+  $('libSearch').oninput = (e) => { S.lib.q = e.target.value; renderLibrary(); };
 
   $('btnUndo').onclick = () => {
     if (!S.history.length) return;
@@ -866,6 +1210,16 @@ function wireUI() {
   $('aiProvider').onchange = () => { saveSettings(); syncProviderUI(); };
   $('aiKey').oninput = () => { saveSettings(); updateAiState(); };
   $('aiModel').oninput = saveSettings;
+  $('btnFetchModels').onclick = openModelPicker;
+  $('modelClose').onclick = () => { $('modelModal').hidden = true; };
+  $('modelSearch').oninput = renderModelList;
+  $('modelRefresh').onclick = () => loadModelList(true);
+  $('modelUseTyped').onclick = () => {
+    $('modelModal').hidden = true;
+    $('aiModel').focus();
+    toast('Type the model id in the Model field');
+  };
+  $('btnClearChat').onclick = () => { S.ai.messages = []; renderChat(); toast('Chat cleared'); };
   $('aiBase').oninput = saveSettings;
   $('btnSend').onclick = () => {
     const v = $('aiInput').value.trim();
@@ -1139,5 +1493,6 @@ function startSync() {
 }
 
 window.SCULTA = S;
+window.SCULTA_LIB = LIBRARY;
 window.__scultaReset = () => { S.parts = []; S.selected = null; return rebuild({ fit: true }); };
 boot();
