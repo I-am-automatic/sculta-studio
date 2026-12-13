@@ -177,3 +177,27 @@ svg{width:20px;height:20px;display:block}
 .fieldrow[hidden]{display:none!important}
 
 .grid4.more,.grid3.more{margin-top:7px}
+
+/* ---------- object library ---------- */
+.searchinput{width:100%;background:#0b1118;border:1px solid var(--line);border-radius:10px;padding:9px 11px;
+  color:#dbe7f3;font-size:12.5px;margin-bottom:8px}
+.searchinput::placeholder{color:#5c6f83}
+.liblist{max-height:33vh;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.librow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:#0d141c}
+.libname{flex:1;text-align:left;background:none;border:0;color:#d7e4f1;font-size:12.5px;padding:2px 0}
+.libcat{font-size:9.5px;color:var(--muted);flex:none}
+.libadd{padding:4px 10px;border-radius:8px;border:1px solid rgba(53,224,192,.45);background:#0f1a20;
+  color:var(--accent);font-weight:700;font-size:14px;line-height:1}
+.snip.on{border-color:rgba(53,224,192,.65);color:#dff7f1;background:#12212a}
+.prow .tick{width:17px;height:17px;flex:none;accent-color:#35e0c0}
+.prow.child{margin-left:16px}
+.prow.grouphdr{background:#0b1118;border-style:dashed;font-size:11px;color:#8fa6bb;padding:5px 10px}
+.prow.grouphdr .pname{font-weight:600}
+
+/* ---------- model picker ---------- */
+.modellist{max-height:52vh;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin:2px 0 8px}
+.modelrow{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;padding:8px 10px;
+  border-radius:10px;border:1px solid var(--line);background:#0d141c;color:#d7e4f1;font-size:12.5px;width:100%}
+.modelrow.on{border-color:rgba(53,224,192,.6);background:#12212a}
+.modelrow .mid{font-weight:600}
+.modelrow .mnote{font-size:10px;color:var(--muted);line-height:1.35}
