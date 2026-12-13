@@ -44,7 +44,7 @@
     </div>
     <div class="empty" id="emptyState">
       <strong>Your model is empty</strong>
-      <span>Open <b>Shapes</b> to add a primitive, or ask the <b>AI</b> agent to build something.</span>
+      <span>Open <b>Library</b> for a ready object, <b>Shapes</b> for a primitive, or ask the <b>AI</b> agent.</span>
     </div>
     <div class="busy" id="busy" hidden><span class="spinner"></span><span id="busyText">Building…</span></div>
   </main>
@@ -52,6 +52,9 @@
   <nav class="tabs" id="tabs">
     <button class="tab active" data-tab="shapes">
       <svg viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Shapes</span>
+    </button>
+    <button class="tab" data-tab="library">
+      <svg viewBox="0 0 24 24"><path d="M4 5h6v6H4zM14 5h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>Library</span>
     </button>
     <button class="tab" data-tab="edit">
       <svg viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Edit</span>
@@ -102,6 +105,16 @@
       </div>
     </div>
 
+    <div class="panel" id="panel-library">
+      <div class="block">
+        <div class="blockhead"><h2>Object library</h2><span class="hint" id="libCount"></span></div>
+        <input id="libSearch" class="searchinput" type="search" placeholder="Search: stand, car, mug, gear…" autocomplete="off">
+        <div class="chips wrap" id="libCats"></div>
+        <div class="liblist" id="libList"></div>
+        <p class="note">Tap a name to open it alone. Tap <b>+</b> to drop it into the scene you already have, then move, colour or edit it like any part.</p>
+      </div>
+    </div>
+
     <div class="panel" id="panel-edit">
       <div class="block">
         <div class="blockhead"><h2>Parts</h2><span class="hint" id="editCount"></span></div>
@@ -146,6 +159,12 @@
         </div>
       </div>
       <div class="block">
+        <div class="blockhead"><h2>Combine parts</h2><span class="hint" id="multiCount">tick parts above</span></div>
+        <div class="row2"><button class="pillbtn" id="btnJoin">Join (union)</button><button class="pillbtn ghost" id="btnGroup">Group as one</button></div>
+        <div class="row2"><button class="pillbtn ghost" id="btnUngroup">Ungroup all</button><button class="pillbtn ghost" id="btnClearSel">Clear ticks</button></div>
+        <p class="note">Tick two or more parts in the list above. <b>Join</b> melts them into one solid. <b>Group</b> keeps them separate but bundles them under one name.</p>
+      </div>
+      <div class="block">
         <div class="blockhead"><h2>Check model</h2></div>
         <div class="inspectbox" id="inspectBox">Run a check to see verts, faces and watertightness.</div>
         <button class="pillbtn wide" id="btnInspect">Run check</button>
@@ -177,7 +196,10 @@
           </select>
         </div>
         <div class="fieldrow"><label>API key</label><input id="aiKey" type="password" placeholder="paste your key" autocomplete="off"></div>
-        <div class="fieldrow"><label>Model</label><input id="aiModel" type="text" placeholder="gemini-2.5-flash"></div>
+        <div class="fieldrow"><label>Model</label><input id="aiModel" type="text" list="geminiModels" placeholder="gemini-flash-lite-latest" autocomplete="off"></div>
+        <datalist id="geminiModels"></datalist>
+        <div class="row2"><button class="pillbtn" id="btnFetchModels">Choose model</button><button class="pillbtn ghost" id="btnClearChat">Clear chat</button></div>
+        <p class="note" id="modelHint">Tap Choose model to list what your key can actually use.</p>
         <div class="fieldrow" id="baseRow" hidden><label>Base URL</label><input id="aiBase" type="text" placeholder="https://openrouter.ai/api/v1"></div>
         <p class="note" id="aiNote">Free key: aistudio.google.com → Get API key. The key stays on this phone.</p>
       </div>
@@ -248,6 +270,15 @@
       </div>
     </div>
   </section>
+</div>
+
+<div class="modal" id="modelModal" hidden>
+  <div class="modalcard">
+    <div class="modalhead"><h2>Choose a model</h2><button class="iconbtn" id="modelClose" aria-label="Close">✕</button></div>
+    <input id="modelSearch" class="searchinput" type="search" placeholder="Search models…" autocomplete="off">
+    <div class="modellist" id="modelList"></div>
+    <div class="row2"><button class="pillbtn ghost" id="modelRefresh">Reload list</button><button class="pillbtn ghost" id="modelUseTyped">Use typed id</button></div>
+  </div>
 </div>
 
 <div class="modal" id="studioModal" hidden>
