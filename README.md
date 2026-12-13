@@ -10,12 +10,32 @@ STEP / 3MF / SVG. No server, no account.
 Two ways to drive it:
 
 - **Hands** — a touch UI: add shapes, drag sliders, cut holes, bevel, colour, export.
+- **Library** — 213 ready-made objects in 13 categories (vehicles, space, house, furniture,
+  kitchen, electronics, tools, toys, mechanical, boxes, stands, tags, phone accessories), each a
+  watertight engine script you can open, edit or drop into your scene. Search by name, filter by
+  category.
 - **AI** — paste an API key for any model (Google Gemini, OpenAI, OpenRouter, or any
   OpenAI-compatible endpoint), describe the object in plain words, and the agent writes
   Sculta-Pipe code, builds it on screen, reads back the engine's errors and fixes them.
 - **Outside AI (MCP)** — the app also runs a small MCP server on the local Wi-Fi, so a desktop
   client (Claude Desktop, Cursor, Cline) can read the model, test code, build on the phone,
   export and render.
+
+## Colours and materials
+
+Every part carries its own colour and material, written into the script as `mat(...)`, so it
+survives save, load and export. The part editor has the swatch row, a real colour picker, and
+material presets (metal, plastic, wood, glass, rubber, matte, gloss) with sensible
+metalness/roughness/alpha values, plus sliders when you want to go finer.
+
+Colour travels into GLB (baseColorFactor) and STEP (COLOUR_RGB). 3MF, OBJ and STL are written by
+the engine as geometry only, so those three carry no colour.
+
+## Joining parts
+
+Tick two or more parts in Edit and use **Join (union)** for a real boolean merge into one solid,
+or **Group as one** to keep them separate but bundled under one name (which also becomes a group
+node in the GLB export).
 
 ## Screenshots
 
